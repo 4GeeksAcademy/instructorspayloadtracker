@@ -61,6 +61,7 @@ export default function Payments() {
   const [expanded, setExpanded] = useState({});
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
+  const [reopenAsk, setReopenAsk] = useState(null); // { ids, label }
 
   useEffect(() => {
     client.get("/periods").then((res) => {
@@ -96,6 +97,20 @@ export default function Payments() {
       await load();
     } catch (err) {
       setError(err.response?.data?.detail || "Could not update payment status");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function reopen(ids) {
+    setBusy("reopen");
+    setError("");
+    try {
+      await client.post("/assignments/reopen", { assignment_ids: ids });
+      setReopenAsk(null);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not send items back to Approvals");
     } finally {
       setBusy(null);
     }
@@ -190,12 +205,42 @@ export default function Payments() {
             </button>
           ))}
         </div>
-        {visible.length > 0 && (
-          <button className="secondary" onClick={downloadCsv}>
-            Download list (CSV)
-          </button>
-        )}
+        <div className="actions">
+          {rows.some((a) => a.status === "approved") && (
+            <button
+              className="secondary"
+              disabled={busy !== null}
+              onClick={() => {
+                const ids = rows.filter((a) => a.status === "approved").map((a) => a.id);
+                setReopenAsk({ ids, label: `all ${ids.length} pending item${ids.length === 1 ? "" : "s"} for this period` });
+              }}
+            >
+              Send pending back to Approvals
+            </button>
+          )}
+          {visible.length > 0 && (
+            <button className="secondary" onClick={downloadCsv}>
+              Download list (CSV)
+            </button>
+          )}
+        </div>
       </div>
+
+      {reopenAsk && (
+        <div className="cohort-action">
+          <strong>Send {reopenAsk.label} back to Approvals?</strong>
+          <p className="small-muted">
+            They go back to pending approval. Fix hours there with Edit, then approve again and they return here.
+            Registered and paid items aren't touched.
+          </p>
+          <div className="actions">
+            <button className="primary" disabled={busy !== null} onClick={() => reopen(reopenAsk.ids)}>
+              {busy === "reopen" ? "Sending back…" : "Send back"}
+            </button>
+            <button className="secondary" onClick={() => setReopenAsk(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       {otherCorr.length > 0 && (
         <div className="banner warn" style={{ marginBottom: 12 }}>
@@ -261,6 +306,23 @@ export default function Payments() {
                         disabled={busy !== null}
                         onChange={(status) => setStatus(p.items.map((a) => a.id), status, `p${p.id}`, p.corr.map((c) => c.id))}
                       />
+                      {p.items.some((a) => a.status === "approved") && (
+                        <div>
+                          <button
+                            className="linklike"
+                            style={{ fontSize: 12, marginTop: 4 }}
+                            disabled={busy !== null}
+                            onClick={() =>
+                              setReopenAsk({
+                                ids: p.items.filter((a) => a.status === "approved").map((a) => a.id),
+                                label: `${p.name}'s pending items`,
+                              })
+                            }
+                          >
+                            Back to Approvals
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                   {expanded[p.id] &&

@@ -172,6 +172,11 @@ class AssignmentOut(BaseModel):
     history: list[dict] = []
 
 
+class AssignmentReopen(BaseModel):
+    assignment_ids: list[int]
+    reason: Optional[str] = None
+
+
 class PaymentStatusChange(BaseModel):
     assignment_ids: list[int]
     status: AssignmentStatus  # approved (pending payment) / registered / paid
