@@ -28,6 +28,7 @@ from app.schemas.schemas import (
     AssignmentUpdate,
     CategorySummary,
     CohortSummary,
+    AssignmentReopen,
     PaymentStatusChange,
     PersonSummary,
     ProgramSummary,
@@ -410,6 +411,39 @@ def mark_paid_assignment(
         to_status=AssignmentStatus.paid,
         action="paid",
     )
+
+
+@router.post("/reopen", response_model=list[AssignmentOut])
+def reopen_assignments(
+    payload: AssignmentReopen,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(UserRole.admin, UserRole.owner)),
+):
+    """
+    Undo an approval: send approved items that haven't been registered or
+    paid back to pending approval (submitted), so hours can be fixed and the
+    item approved again. Registered / paid items are refused -- money may
+    already have moved; fix those with a record fix or a correction.
+    """
+    ids = list(dict.fromkeys(payload.assignment_ids))
+    if not ids:
+        return []
+    rows = db.query(Assignment).filter(Assignment.id.in_(ids)).all()
+    if len(rows) != len(ids):
+        raise HTTPException(status_code=404, detail="Some assignments were not found")
+    locked = [a for a in rows if a.status != AssignmentStatus.approved]
+    if locked:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{len(locked)} item(s) are not in 'pending payment' (already registered, paid or not approved) and can't be sent back",
+        )
+    reason = (payload.reason or "").strip() or None
+    for a in rows:
+        a.status = AssignmentStatus.submitted
+        a.approved_by, a.approved_at = None, None
+        _log(db, a.id, user.id, "reopened", reason or "Approval undone — sent back to pending approval")
+    db.commit()
+    return _with_relations(db.query(Assignment)).filter(Assignment.id.in_(ids)).order_by(Assignment.id).all()
 
 
 @router.post("/payment-status", response_model=list[AssignmentOut])
